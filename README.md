@@ -6,6 +6,7 @@ Express and MongoDB backend for KrishiHaat, a Bangladesh marketplace for pre-ord
 - [Live API health](https://krishihaat-server-flame.vercel.app/api/health)
 - [Frontend repository and demo account instructions](https://github.com/shahanawsnokib/krishiHat-a-10#try-the-assignment)
 - [Architecture and API contracts](docs/ARCHITECTURE.md)
+- [Server code map for maintainers](docs/CODE_MAP.md)
 - [Deployment and operations](docs/OPERATIONS.md)
 
 ## Run locally
