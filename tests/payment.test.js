@@ -12,6 +12,7 @@ function fixture(overrides = {}) {
   const batch = { _id: "batch", status: "Open", totalKg: 100, bookedKg: 40, minimumOrderKg: 1, ...overrides };
   const db = {
     collection(name) {
+      if (name === "payments") return { updateOne: async () => ({}) };
       if (name === "orders") return {
         findOne: async (filter) => filter.transactionId === order.transactionId ? { ...order } : null,
         updateOne: async (filter, update) => { Object.assign(order, update.$set); return { modifiedCount: 1 }; },

@@ -1,0 +1,13 @@
+import { Router } from "express";
+import { verifyIdentity, loadUser, requireRole } from "../../middleware/auth.js";
+import { getSandboxStatus, startCheckout, receiveIpn, paymentSuccess, listMyPayments, listAllPayments, paymentFail, paymentCancel } from "./payments.controller.js";
+const router = Router();
+router.get("/status", getSandboxStatus);
+router.post("/:id/start", verifyIdentity, loadUser, requireRole("buyer"), startCheckout);
+router.post("/ipn", receiveIpn);
+router.post("/success", paymentSuccess);
+router.post("/fail", paymentFail);
+router.post("/cancel", paymentCancel);
+router.get("/mine", verifyIdentity, loadUser, requireRole("buyer"), listMyPayments);
+router.get("/all", verifyIdentity, loadUser, requireRole("admin"), listAllPayments);
+export default router;

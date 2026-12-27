@@ -1,3 +1,4 @@
+import { recordPayment } from "../modules/payments/payment.service.js";
 import { fail } from "../utils/errors.js";
 import { validQuantity, toPaisa } from "../utils/harvest.js";
 
@@ -13,6 +14,8 @@ export async function confirmPayment(db, mongoClient, payment) {
     if (payment.currency !== "BDT" || toPaisa(Number(payment.amount)) !== order.totalPaisa) {
       fail(409, "Validated payment amount or currency did not match the order.");
     }
+
+    await recordPayment(db, order, "VALID", payment, session);
 
     // SSLCommerz may send both a success callback and IPN. If the same payment
     // was processed already, return it without deducting stock a second time.
@@ -39,7 +42,7 @@ export async function confirmPayment(db, mongoClient, payment) {
     const batch = await batches.findOne({ _id: order.batchId }, { session });
     // A harvest could sell out or be cancelled while the buyer is paying.
     // Accepting this payment must not oversell. Flag actual paid orders for refund review.
-    if (order.status !== "Awaiting payment" || !batch || !validQuantity(batch, order.quantity)) {
+    if (!["Awaiting payment", "Failed"].includes(order.status) || !batch || !validQuantity(batch, order.quantity)) {
       fields.status = "Cancelled";
       fields.paymentStatus = "Refund pending";
     } else {
