@@ -15,11 +15,14 @@ export function createBetterAuth(db, mongoClient) {
   }
 
   const baseURL = process.env.BETTER_AUTH_URL || process.env.SERVER_URL || "http://localhost:5000";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseURL).hostname);
   const clientURL = process.env.CLIENT_URL || "http://localhost:3000";
 
   return betterAuth({
     baseURL,
     plugins: [jwt({
+      // Local and deployed auth secrets use separate encrypted signing keys.
+      ...(local ? { schema: { jwks: { modelName: "localJwks" } } } : {}),
       disableSettingJwtHeader: true,
       jwt: { issuer: baseURL, audience: baseURL, expirationTime: "5m",
         definePayload: ({ session }) => ({ sid: session.id }) },

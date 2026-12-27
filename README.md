@@ -1,6 +1,12 @@
 # KrishiHaat backend
 
-This is a beginner-friendly Node.js, Express.js and MongoDB REST API. It uses the official MongoDB driver (no Mongoose) and Firebase Admin to verify identity tokens. Firebase handles login on the client; this API manages authorization and application data.
+This is a beginner-friendly Node.js, Express.js and MongoDB REST API. It uses Mongoose, Better Auth, and MongoDB transactions. Express verifies bearer JWTs and reads the current role from MongoDB.
+
+## Live API
+
+- Health: https://krishihaat-server-flame.vercel.app/api/health
+- Client: https://krishihaat-client-sigma.vercel.app
+- [Frontend repository](https://github.com/shahanawsnokib/krishiHat-a-10)
 
 ## 1. Start the backend
 
@@ -56,8 +62,7 @@ The API also supports Better Auth sessions. See the [Better Auth setup guide](..
 2. Fill the public Firebase web app config in `client/.env`. The existing frontend is still a demo; connecting its login to Firebase is a separate step.
 3. Create a Firebase Admin service account credential for the server. Store the credential JSON outside this repository in a secure location. In `Server/.env`, set `FIREBASE_PROJECT_ID` and `GOOGLE_APPLICATION_CREDENTIALS` (absolute path to the JSON file).
 4. The real client must send `Authorization: Bearer <Firebase ID token>` to protected routes.
-5. Register the KrishiHaat profile with `POST /api/users`; only buyer and operator roles are accepted. An operator starts unverified.
-6. For the first admin, create an account in Firebase Authentication, find its UID, set `ADMIN_FIREBASE_UID` in `Server/.env`, then run `npm run seed:admin`. Never share admin credentials.
+5. To provision a Better Auth administrator, first create a regular account through the website. Set `ADMIN_EMAIL` to that account in `Server/.env`, then run `npm run seed:admin` from `Server/`. Use the intended MongoDB environment and sign out and back in after the role changes. Public signup cannot grant admin access.
 
 ## 4. API endpoints
 
@@ -104,7 +109,9 @@ All paths below start with `http://localhost:5000/api`. POST and PATCH requests 
 
 Do not send prices or buyer IDs: the backend determines them securely. A successful order begins in `Awaiting payment`. `POST /api/payments/:id/start` accepts a `postcode` and returns a sandbox checkout URL. Payment confirmation increments booked kg only after direct gateway validation; a late payment without sufficient stock becomes refund pending. The frontend must display the actual API result. No automatic refund API or risk-review/reconciliation workflow is implemented yet.
 
-## 5. Payment sandbox setup (optional)
+## 5. Payment sandbox setup
+
+The catalog shows checkout-enabled MongoDB harvests separately from sample data. An authenticated buyer can start sandbox checkout from a database-backed harvest. The public `GET /api/payments/status` endpoint reports whether sandbox credentials are configured. The return page checks the buyer’s saved order through the protected API.
 
 Set `SSL_STORE_ID` and `SSL_STORE_PASSWORD` using your SSLCommerz sandbox account. `SERVER_URL` must be a reachable HTTPS URL for gateway callbacks, and configure the IPN listener to `/api/payments/ipn`. The server is hardcoded to SSLCommerz sandbox, not live. Never replace sandbox URLs with live ones until you have tested and secured the complete payment, failure, reconciliation and refund workflows.
 
@@ -115,3 +122,11 @@ npm test
 ```
 
 Tests cover availability, order quantities, monetary arithmetic, date validation, batch lifecycle, duplicate payment callbacks, amount mismatches, insufficient stock, and payment risk flags. These tests use a database stand-in, not real database transactions. Live MongoDB, Firebase, and checkout integration require your actual configuration. The frontend is not yet connected to these endpoints. Gemini is planned for a separate integration (no AI key required for current API). Use actual service responses, not the old demo login or demo payment status, when integrating the frontend.
+
+## Assignment seed data
+
+Set different `DEMO_USER_PASSWORD` and `DEMO_ADMIN_PASSWORD` values in `.env`, then run `npm run seed:demo` against the intended Atlas database. This seeds eight crops, two verified operators, twelve batches, and four labeled sample payments. No payment provider requests occur during seeding. Use the published client README for the demo account emails.
+
+## Gemini
+
+Set `GEMINI_API_KEY` on the server. The protected `POST /api/ai/harvest-assistant` route supplies only public harvest records to Gemini and returns its answer.
