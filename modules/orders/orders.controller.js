@@ -1,48 +1,8 @@
-import { ObjectId } from "mongodb";
-import { validQuantity, toPaisa, orderTotalPaisa } from "../../utils/harvest.js";
-import { fail, objectId, record, text } from "../../utils/http.js";
+import { fail, objectId, record } from "../../utils/http.js";
+import { createUnpaidOrder } from "./order.service.js";
 
-
-// Create an unpaid order. Price, delivery cost and buyer identity are taken
-// from MongoDB, not from values that a browser could change.
 export async function createOrder(req, res) {
-  const db = req.app.locals.db;
-  const batch = await db.collection("batches").findOne({ _id: objectId(req.body.batchId) });
-  if (!batch) fail(404, "Harvest batch not found.");
-  const quantity = req.body.quantity;
-  if (!validQuantity(batch, quantity)) fail(409, "This quantity is not available for pre-order.");
-
-  const id = new ObjectId();
-  const order = {
-    _id: id,
-    buyerId: req.user._id,
-    buyerName: req.user.name,
-    buyerEmail: req.user.email,
-    batchId: batch._id,
-    harvestTitle: batch.title,
-    cropName: batch.crop,
-    farmName: batch.operator,
-    image: batch.image,
-    harvestDate: batch.harvestDate,
-    operatorId: batch.operatorId,
-    operatorEmail: batch.operatorEmail || "",
-    quantity,
-    pricePerKg: batch.pricePerKg,
-    deliveryCharge: batch.deliveryCharge,
-    totalPaisa: orderTotalPaisa(quantity, toPaisa(batch.pricePerKg), toPaisa(batch.deliveryCharge)),
-    currency: "BDT",
-    paymentEnvironment: "sandbox",
-    district: text(req.body.district, "Delivery district"),
-    address: text(req.body.address, "Delivery address", 500),
-    phone: text(req.body.phone, "Phone", 30),
-    status: "Awaiting payment",
-    paymentStatus: "Not paid",
-    // Each order has one unique gateway transaction reference (24 characters).
-    transactionId: id.toString(),
-    createdAt: new Date(),
-  };
-  await db.collection("orders").insertOne(order);
-  // Stock is not reserved yet; payment validation performs the actual stock update.
+  const order = await createUnpaidOrder(req.app.locals.db, req.user, req.body);
   res.status(201).json(record(order));
 }
 

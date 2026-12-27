@@ -38,7 +38,11 @@ export function validHarvestDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-export function todayInBangladesh() {
+export function todayInBangladesh(now = new Date()) {
   // en-CA gives YYYY-MM-DD and the timezone matches the harvest location.
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(now);
+}
+
+export function withinHarvestWindow(harvestDate, today = todayInBangladesh()) {
+  return validHarvestDate(harvestDate) && harvestDate >= today;
 }

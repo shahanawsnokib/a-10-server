@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableKg, batchLabel, validQuantity, orderTotalPaisa, toPaisa, canChangeStatus, validHarvestDate } from "../utils/harvest.js";
+import { availableKg, batchLabel, validQuantity, orderTotalPaisa, toPaisa, canChangeStatus, validHarvestDate, todayInBangladesh, withinHarvestWindow } from "../utils/harvest.js";
 
 const batch = { status: "Open", totalKg: 100, bookedKg: 40, minimumOrderKg: 5 };
 
@@ -37,4 +37,12 @@ test("reject impossible calendar dates", () => {
   assert.equal(validHarvestDate("2027-06-10"), true);
   assert.equal(validHarvestDate("2027-02-30"), false);
   assert.equal(validHarvestDate("June 10"), false);
+});
+
+test("pre-orders close at midnight after the harvest date in Bangladesh", () => {
+  const beforeMidnight = todayInBangladesh(new Date("2027-06-10T17:59:59Z"));
+  const afterMidnight = todayInBangladesh(new Date("2027-06-10T18:00:00Z"));
+  assert.equal(withinHarvestWindow("2027-06-10", beforeMidnight), true);
+  assert.equal(withinHarvestWindow("2027-06-10", afterMidnight), false);
+  assert.equal(withinHarvestWindow("2027-02-30", beforeMidnight), false);
 });
