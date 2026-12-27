@@ -6,7 +6,10 @@ import { PaymentModel } from "../modules/payments/payment.model.js";
 
 export function createModels(connection) {
   return {
-    User: UserModel(connection), Crop: CropModel(connection), Batch: BatchModel(connection),
-    Order: OrderModel(connection), Payment: PaymentModel(connection),
+    User: UserModel(connection),
+    Crop: CropModel(connection),
+    Batch: BatchModel(connection),
+    Order: OrderModel(connection),
+    Payment: PaymentModel(connection),
   };
 }

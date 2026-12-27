@@ -1,8 +1,7 @@
-import { objectId, fail, text } from "../../utils/http.js";
+import { fail, objectId, optionalText, record, text } from "../../utils/http.js";
 import { validQuantity, withinHarvestWindow } from "../../utils/harvest.js";
 import { createCheckout, validateCheckout } from "../../services/sslcommerz.js";
 import { recordPayment } from "./payment.service.js";
-import { record, optionalText } from "../../utils/http.js";
 import { confirmPayment } from "../../services/confirm-payment.js";
 
 
@@ -18,12 +17,24 @@ export async function startCheckout(req, res) {
   if (!process.env.SSL_STORE_ID || !process.env.SSL_STORE_PASSWORD) fail(503, "SSLCommerz sandbox is not configured.");
   const db = req.app.locals.db;
   const orders = db.collection("orders");
-  const filter = { _id: objectId(req.params.id), buyerId: req.user._id, status: "Awaiting payment", paymentStatus: "Not paid" };
+  const filter = {
+    _id: objectId(req.params.id),
+    buyerId: req.user._id,
+    status: "Awaiting payment",
+    paymentStatus: "Not paid",
+  };
   const order = await orders.findOne(filter);
   if (!order) fail(404, "Unpaid order not found.");
+
+  // A buyer may return to an order after the operator changed its batch.
+  // Start checkout only when today's price and stock still match the order.
   const batch = await db.collection("batches").findOne({ _id: order.batchId });
-  if (batch && !withinHarvestWindow(batch.harvestDate)) fail(409, "The pre-order window for this harvest has closed.");
-  if (!batch || !validQuantity(batch, order.quantity) || batch.pricePerKg !== order.pricePerKg || batch.deliveryCharge !== order.deliveryCharge) {
+  if (batch && !withinHarvestWindow(batch.harvestDate)) {
+    fail(409, "The pre-order window for this harvest has closed.");
+  }
+  const priceMatches = batch?.pricePerKg === order.pricePerKg &&
+    batch?.deliveryCharge === order.deliveryCharge;
+  if (!batch || !validQuantity(batch, order.quantity) || !priceMatches) {
     fail(409, "The harvest availability or price changed. Create a new order.");
   }
   if (order.checkoutUrl) return res.json({ checkoutUrl: order.checkoutUrl, sandbox: true });

@@ -5,13 +5,21 @@ import { validQuantity, toPaisa } from "../utils/harvest.js";
 // The caller must have validated the transaction directly with SSLCommerz.
 // Only this service can turn an unpaid order into a confirmed paid order.
 export async function confirmPayment(db, mongoClient, Payment, payment) {
-  if (typeof payment.tran_id !== "string" || !/^[a-f\d]{24}$/i.test(payment.tran_id)) fail(400, "Invalid payment transaction ID.");
+  const transactionId = payment.tran_id;
+  if (typeof transactionId !== "string" || !/^[a-f\d]{24}$/i.test(transactionId)) {
+    fail(400, "Invalid payment transaction ID.");
+  }
+
+  // Use the same session for the payment entry, stock and order. MongoDB
+  // commits all three together or rolls them back together.
   return mongoClient.withSession((session) => session.withTransaction(async () => {
     const orders = db.collection("orders");
     const batches = db.collection("batches");
-    const order = await orders.findOne({ transactionId: payment.tran_id }, { session });
+    const order = await orders.findOne({ transactionId }, { session });
     if (!order) fail(404, "Payment transaction not found.");
-    if (payment.currency !== "BDT" || toPaisa(Number(payment.amount)) !== order.totalPaisa) {
+
+    const validatedPaisa = toPaisa(Number(payment.amount));
+    if (payment.currency !== "BDT" || validatedPaisa !== order.totalPaisa) {
       fail(409, "Validated payment amount or currency did not match the order.");
     }
 
@@ -20,7 +28,9 @@ export async function confirmPayment(db, mongoClient, Payment, payment) {
     // SSLCommerz may send both a success callback and IPN. If the same payment
     // was processed already, return it without deducting stock a second time.
     if (order.validationId) {
-      if (order.validationId !== payment.val_id) fail(409, "Another payment is linked to this order; review manually.");
+      if (order.validationId !== payment.val_id) {
+        fail(409, "Another payment is linked to this order; review manually.");
+      }
       return order;
     }
 
@@ -40,26 +50,26 @@ export async function confirmPayment(db, mongoClient, Payment, payment) {
     }
 
     const batch = await batches.findOne({ _id: order.batchId }, { session });
-    // A harvest could sell out or be cancelled while the buyer is paying.
-    // Accepting this payment must not oversell. Flag actual paid orders for refund review.
-    if (!["Awaiting payment", "Failed"].includes(order.status) || !batch || !validQuantity(batch, order.quantity)) {
-      fields.status = "Cancelled";
-      fields.paymentStatus = "Refund pending";
-    } else {
-      // The transaction and MongoDB's conditional update prevent concurrent
-      // payments from selling the same kilograms twice.
+    // A validated payment may arrive after a failed browser return. A later
+    // cancellation or a sold-out harvest leaves the payment pending refund.
+    const orderCanBeConfirmed = ["Awaiting payment", "Failed"].includes(order.status);
+    const canReserveStock = orderCanBeConfirmed && batch && validQuantity(batch, order.quantity);
+    let stockReserved = false;
+    if (canReserveStock) {
+      // The update only matches if current stock still covers the order.
       const result = await batches.updateOne(
-        { _id: batch._id, status: "Open", $expr: { $lte: [{ $add: ["$bookedKg", order.quantity] }, "$totalKg"] } },
+        {
+          _id: batch._id,
+          status: "Open",
+          $expr: { $lte: [{ $add: ["$bookedKg", order.quantity] }, "$totalKg"] },
+        },
         { $inc: { bookedKg: order.quantity } }, { session },
       );
-      if (result.modifiedCount !== 1) {
-        fields.status = "Cancelled";
-        fields.paymentStatus = "Refund pending";
-      } else {
-        fields.status = "Confirmed";
-        fields.paymentStatus = "Paid";
-      }
+      stockReserved = result.modifiedCount === 1;
     }
+
+    fields.status = stockReserved ? "Confirmed" : "Cancelled";
+    fields.paymentStatus = stockReserved ? "Paid" : "Refund pending";
     await orders.updateOne({ _id: order._id }, { $set: fields }, { session });
     return { ...order, ...fields };
   }));

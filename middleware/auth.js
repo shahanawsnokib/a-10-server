@@ -3,8 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { ObjectId } from "mongodb";
 import { fail } from "../utils/http.js";
 
-// Firebase signs users in on the frontend. The server verifies the real ID token.
-// A missing service account must never make a protected API publicly accessible.
+// Keep Firebase token verification for older deployments that use Firebase.
 export async function verifyFirebaseToken(req, res, next) {
   const authorization = req.headers.authorization || "";
   if (!authorization.startsWith("Bearer ")) fail(401, "Firebase ID token required.");
@@ -28,33 +27,45 @@ export async function verifyFirebaseToken(req, res, next) {
 
 export async function verifyIdentity(req, res, next) {
   const auth = req.app.locals.auth;
+  if (!auth) return verifyFirebaseToken(req, res, next);
+
   const authorization = req.headers.authorization || "";
-  if (auth) {
-    const token = /^Bearer ([^\s]+)$/i.exec(authorization)?.[1];
-    if (!token) fail(401, "A valid bearer token is required.");
-    const { payload } = await auth.api.verifyJWT({ body: { token } });
-    if (!payload || !/^[a-f0-9]{24}$/i.test(payload.sub) || !/^[a-f0-9]{24}$/i.test(payload.sid)) {
-      fail(401, "Invalid or expired authentication token.");
-    }
-    const userId = new ObjectId(payload.sub);
-    const activeSession = await req.app.locals.db.collection("session").findOne({
-      _id: new ObjectId(payload.sid), userId, expiresAt: { $gt: new Date() },
-    });
-    if (!activeSession) fail(401, "The session has ended.");
-    req.identity = { userId };
-    return next();
+  const token = /^Bearer ([^\s]+)$/i.exec(authorization)?.[1];
+  if (!token) fail(401, "A valid bearer token is required.");
+
+  const { payload } = await auth.api.verifyJWT({ body: { token } });
+  const objectIdPattern = /^[a-f0-9]{24}$/i;
+  if (!payload || !objectIdPattern.test(payload.sub) || !objectIdPattern.test(payload.sid)) {
+    fail(401, "Invalid or expired authentication token.");
   }
-  return verifyFirebaseToken(req, res, next);
+
+  // A JWT can still be within its five-minute lifetime after the user logs out.
+  // The backing session must also exist, belong to this user, and be unexpired.
+  const userId = new ObjectId(payload.sub);
+  const activeSession = await req.app.locals.db.collection("session").findOne({
+    _id: new ObjectId(payload.sid),
+    userId,
+    expiresAt: { $gt: new Date() },
+  });
+  if (!activeSession) fail(401, "The session has ended.");
+
+  req.identity = { userId };
+  return next();
 }
 
-// A verified Firebase identity is not automatically an operator or admin.
-// Find the role in MongoDB on every protected request instead of trusting the body.
+// Read the latest role and account status from MongoDB on every request.
+// An admin's changes take effect even if the caller still holds an older token.
 export async function loadUser(req, res, next) {
-  const filter = req.identity.userId ? { _id: req.identity.userId } : { firebaseUid: req.identity.uid };
+  const filter = req.identity.userId
+    ? { _id: req.identity.userId }
+    : { firebaseUid: req.identity.uid };
+
   req.user = await req.app.locals.db.collection("users").findOne(filter);
   if (!req.user) fail(403, "Register your KrishiHaat profile first.");
-  if (req.user.role === "user") req.user.role = "buyer";
   if (req.user.disabled) fail(403, "This account is disabled.");
+
+  // Better Auth stores the default role as "user". Order routes call it "buyer".
+  if (req.user.role === "user") req.user.role = "buyer";
   next();
 }
 
@@ -66,6 +77,7 @@ export function requireRole(...allowedRoles) {
 }
 
 export function requireVerifiedOperator(req, res, next) {
+  // Older accounts use "verified". Current sign-ups use "isVerified".
   if (req.user.role !== "operator" || !(req.user.isVerified || req.user.verified)) {
     fail(403, "An admin must verify your operator account first.");
   }

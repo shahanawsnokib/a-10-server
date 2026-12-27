@@ -24,6 +24,7 @@ export function createApp(db, mongoClient, models) {
   // CORS allows the Next.js frontend to call this API from its own origin.
   // Access to private data is still controlled by authentication middleware.
   app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:3000", credentials: true }));
+  // Better Auth parses its own request body, so mount it before express.json().
   if (app.locals.auth) app.all("/api/auth/*splat", toNodeHandler(app.locals.auth));
   app.use(express.json({ limit: "100kb" }));
   // SSLCommerz sends callback notifications as URL-encoded form data.

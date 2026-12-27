@@ -11,6 +11,11 @@ export async function createUnpaidOrder(db, buyer, input) {
   const quantity = input.quantity;
   if (!validQuantity(batch, quantity)) fail(409, "This quantity is not available for pre-order.");
 
+  // Keep an order-time snapshot so later batch edits cannot change the charge.
+  // Calculate in paisa to avoid decimal rounding in the payment comparison.
+  const pricePaisa = toPaisa(batch.pricePerKg);
+  const deliveryPaisa = toPaisa(batch.deliveryCharge);
+  const totalPaisa = orderTotalPaisa(quantity, pricePaisa, deliveryPaisa);
   const id = new ObjectId();
   const order = {
     _id: id,
@@ -28,7 +33,7 @@ export async function createUnpaidOrder(db, buyer, input) {
     quantity,
     pricePerKg: batch.pricePerKg,
     deliveryCharge: batch.deliveryCharge,
-    totalPaisa: orderTotalPaisa(quantity, toPaisa(batch.pricePerKg), toPaisa(batch.deliveryCharge)),
+    totalPaisa,
     currency: "BDT",
     paymentEnvironment: "sandbox",
     district: text(input.district, "Delivery district"),
@@ -40,7 +45,7 @@ export async function createUnpaidOrder(db, buyer, input) {
     transactionId: id.toString(),
     createdAt: new Date(),
   };
+  // Payment validation is the step that reserves stock.
   await db.collection("orders").insertOne(order);
-  // Stock is not reserved yet; payment validation performs the actual stock update.
   return order;
 }
