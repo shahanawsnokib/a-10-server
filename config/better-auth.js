@@ -36,6 +36,13 @@ export function createBetterAuth(db, mongoClient) {
     account: { accountLinking: { enabled: false } },
     hooks: {
       before: createAuthMiddleware(async context => {
+        if (context.path === "/update-user" && typeof context.body?.image === "string") {
+          const image = context.body.image;
+          const url = URL.canParse(image) ? new URL(image) : null;
+          if (image.length > 2048 || url?.protocol !== "https:" || url.username || url.password) {
+            throw new APIError("BAD_REQUEST", { message: "Enter a valid HTTPS profile photo URL." });
+          }
+        }
         if (context.path !== "/sign-up/email") return;
         const password = context.body?.password;
         if (typeof password !== "string" || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
