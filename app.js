@@ -8,14 +8,16 @@ import cropsRouter from "./routes/crops.js";
 import batchesRouter from "./routes/batches.js";
 import ordersRouter from "./routes/orders.js";
 import paymentsRouter from "./routes/payments.js";
+import aiRouter from "./modules/ai/ai.route.js";
 import dashboardRouter from "./routes/dashboard.js";
 
 // Create the Express application separately from index.js. This lets us test
 // routes without starting a real server and keeps index.js easy to read.
-export function createApp(db, mongoClient) {
+export function createApp(db, mongoClient, models) {
   const app = express();
   app.disable("x-powered-by");
   app.locals.db = db;
+  app.locals.models = models;
   app.locals.mongoClient = mongoClient;
   app.locals.auth = createBetterAuth(db, mongoClient);
 
@@ -44,6 +46,7 @@ export function createApp(db, mongoClient) {
   app.use("/api/orders", ordersRouter);
   app.use("/api/payments", paymentsRouter);
   app.use("/api/dashboard", dashboardRouter);
+  app.use("/api/ai", aiRouter);
 
   app.use((req, res) => res.status(404).json({ message: "API route not found." }));
 
@@ -65,7 +68,7 @@ export function createApp(db, mongoClient) {
 let application;
 
 export default async function handleRequest(request, response) {
-  application ??= connectDatabase().then(({ db, client }) => createApp(db, client)).catch(error => {
+  application ??= connectDatabase().then(({ db, client, models }) => createApp(db, client, models)).catch(error => {
     application = undefined;
     throw error;
   });

@@ -1,4 +1,5 @@
-import { MongoClient } from "mongodb";
+import mongoose from "mongoose";
+import { createModels } from "./models.js";
 
 // Create a single MongoDB connection for the whole server. The driver manages
 // a connection pool, so each request does not need to open a new connection.
@@ -7,13 +8,15 @@ export async function connectDatabase() {
     throw new Error("Set MONGODB_URI in Server/.env first.");
   }
 
-  const client = new MongoClient(process.env.MONGODB_URI, {
-    serverSelectionTimeoutMS: 5000,
+  const connection = mongoose.createConnection(process.env.MONGODB_URI, {
+    dbName: process.env.DB_NAME || "krishihaat", serverSelectionTimeoutMS: 5000, autoIndex: false,
   });
 
   try {
-    await client.connect();
-    const db = client.db(process.env.DB_NAME || "krishihaat");
+    await connection.asPromise();
+    const client = connection.getClient();
+    const { db } = connection;
+    const models = createModels(connection);
 
     // Indexes enforce uniqueness and speed up common dashboard lookups.
     const users = db.collection("users");
@@ -32,9 +35,11 @@ export async function connectDatabase() {
     await db.collection("orders").createIndex({ buyerId: 1, createdAt: -1 });
     await db.collection("orders").createIndex({ batchId: 1, status: 1 });
     await db.collection("orders").createIndex({ transactionId: 1 }, { unique: true });
-    return { client, db };
+    await db.collection("payments").createIndex({ tranId: 1, status: 1 }, { unique: true });
+    await db.collection("payments").createIndex({ buyerId: 1, createdAt: -1 });
+    return { client, db, models };
   } catch (error) {
-    await client.close();
+    await connection.close();
     throw error;
   }
 }

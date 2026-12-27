@@ -5,8 +5,8 @@ import { createApp } from "./app.js";
 // Start listening only after MongoDB is connected. This prevents requests from
 // arriving before the collections are ready.
 async function startServer() {
-  const { client, db } = await connectDatabase();
-  const app = createApp(db, client);
+  const { client, db, models } = await connectDatabase();
+  const app = createApp(db, client, models);
   const port = Number(process.env.PORT || 5000);
   const server = app.listen(port, () => console.log(`KrishiHaat API: http://localhost:${port}`));
 
