@@ -4,7 +4,7 @@ import { validQuantity, toPaisa } from "../utils/harvest.js";
 
 // The caller must have validated the transaction directly with SSLCommerz.
 // Only this service can turn an unpaid order into a confirmed paid order.
-export async function confirmPayment(db, mongoClient, payment) {
+export async function confirmPayment(db, mongoClient, Payment, payment) {
   if (typeof payment.tran_id !== "string" || !/^[a-f\d]{24}$/i.test(payment.tran_id)) fail(400, "Invalid payment transaction ID.");
   return mongoClient.withSession((session) => session.withTransaction(async () => {
     const orders = db.collection("orders");
@@ -15,7 +15,7 @@ export async function confirmPayment(db, mongoClient, payment) {
       fail(409, "Validated payment amount or currency did not match the order.");
     }
 
-    await recordPayment(db, order, "VALID", payment, session);
+    await recordPayment(Payment, order, "VALID", payment, session);
 
     // SSLCommerz may send both a success callback and IPN. If the same payment
     // was processed already, return it without deducting stock a second time.

@@ -1,5 +1,5 @@
 import { objectId, fail, text } from "../../utils/http.js";
-import { validQuantity } from "../../utils/harvest.js";
+import { validQuantity, withinHarvestWindow } from "../../utils/harvest.js";
 import { createCheckout, validateCheckout } from "../../services/sslcommerz.js";
 import { recordPayment } from "./payment.service.js";
 import { record, optionalText } from "../../utils/http.js";
@@ -22,6 +22,7 @@ export async function startCheckout(req, res) {
   const order = await orders.findOne(filter);
   if (!order) fail(404, "Unpaid order not found.");
   const batch = await db.collection("batches").findOne({ _id: order.batchId });
+  if (batch && !withinHarvestWindow(batch.harvestDate)) fail(409, "The pre-order window for this harvest has closed.");
   if (!batch || !validQuantity(batch, order.quantity) || batch.pricePerKg !== order.pricePerKg || batch.deliveryCharge !== order.deliveryCharge) {
     fail(409, "The harvest availability or price changed. Create a new order.");
   }
@@ -47,7 +48,8 @@ export async function startCheckout(req, res) {
 // Their authenticity is determined by a server-to-server validation request.
 async function validatedOrder(req) {
   const payment = await validateCheckout(req.body.val_id);
-  return confirmPayment(req.app.locals.db, req.app.locals.mongoClient, payment);
+  const { db, mongoClient, models } = req.app.locals;
+  return confirmPayment(db, mongoClient, models.Payment, payment);
 }
 
 export async function receiveIpn(req, res) {
@@ -71,12 +73,12 @@ export async function paymentSuccess(req, res) {
 async function finishUnpaid(req, res, status, result) {
   const tranId = optionalText(req.body.tran_id, "Transaction ID", 50);
   if (/^[a-f\d]{24}$/i.test(tranId)) {
-    const { db, mongoClient } = req.app.locals;
+    const { db, mongoClient, models } = req.app.locals;
     await mongoClient.withSession(session => session.withTransaction(async () => {
       const orders = db.collection("orders");
       const order = await orders.findOne({ transactionId: tranId, sessionStartedAt: { $exists: true } }, { session });
       if (!order || order.validationId) return;
-      await recordPayment(db, order, status, null, session);
+      await recordPayment(models.Payment, order, status, null, session);
       await orders.updateOne({ _id: order._id, status: "Awaiting payment" }, { $set: { status: "Failed" } }, { session });
     }));
   }

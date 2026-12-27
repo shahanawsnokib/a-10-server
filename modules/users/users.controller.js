@@ -1,5 +1,5 @@
 import { fail, objectId, record, text } from "../../utils/http.js";
-
+import { changeAccountAvailability, setOperatorVerification } from "./user.service.js";
 
 // A signed-in Firebase user creates a KrishiHaat profile once.
 // Admin privileges cannot be requested during public registration.
@@ -44,26 +44,12 @@ export async function listUsers(req, res) {
   res.json(users.map(record));
 }
 
-// Only administrators may verify or revoke a farmer group's approval.
 export async function verifyOperator(req, res) {
-  if (typeof req.body.verified !== "boolean") fail(400, "verified must be true or false.");
-  const result = await req.app.locals.db.collection("users").findOneAndUpdate(
-    { _id: objectId(req.params.id), role: "operator" },
-    { $set: { verified: req.body.verified, isVerified: req.body.verified, updatedAt: new Date() } },
-    { returnDocument: "after" },
-  );
-  if (!result) fail(404, "Operator not found.");
-  res.json(record(result));
+  const user = await setOperatorVerification(req.app.locals.db.collection("users"), objectId(req.params.id), req.body.verified);
+  res.json(record(user));
 }
 
 export async function setAccountDisabled(req, res) {
-  if (typeof req.body.disabled !== "boolean") fail(400, "disabled must be true or false.");
-  const result = await req.app.locals.db.collection("users").findOneAndUpdate(
-    { _id: objectId(req.params.id), role: { $ne: "admin" } },
-    { $set: { disabled: req.body.disabled, updatedAt: new Date() } },
-    { returnDocument: "after" },
-  );
-  if (!result) fail(404, "Buyer or operator not found.");
-  res.json(record(result));
+  const user = await changeAccountAvailability(req.app.locals.db.collection("users"), objectId(req.params.id), req.body.disabled);
+  res.json(record(user));
 }
-
