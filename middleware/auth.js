@@ -1,0 +1,64 @@
+import { getApps, initializeApp, applicationDefault } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { fromNodeHeaders } from "better-auth/node";
+import { ObjectId } from "mongodb";
+import { fail } from "../utils/http.js";
+
+// Firebase signs users in on the frontend. The server verifies the real ID token.
+// A missing service account must never make a protected API publicly accessible.
+export async function verifyFirebaseToken(req, res, next) {
+  const authorization = req.headers.authorization || "";
+  if (!authorization.startsWith("Bearer ")) fail(401, "Firebase ID token required.");
+
+  if (!process.env.FIREBASE_PROJECT_ID || !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    fail(503, "Firebase authentication is not configured on the server.");
+  }
+
+  if (!getApps().length) {
+    initializeApp({ credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID });
+  }
+
+  try {
+    // true also checks whether the token was revoked or the account disabled.
+    req.identity = await getAuth().verifyIdToken(authorization.slice(7), true);
+  } catch {
+    fail(401, "Invalid or expired authentication token.");
+  }
+  next();
+}
+
+export async function verifyIdentity(req, res, next) {
+  const auth = req.app.locals.auth;
+  if (auth && req.headers.cookie) {
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (session?.user && /^[a-f0-9]{24}$/i.test(session.user.id)) {
+      req.identity = { userId: new ObjectId(session.user.id), email: session.user.email };
+      return next();
+    }
+  }
+  return verifyFirebaseToken(req, res, next);
+}
+
+// A verified Firebase identity is not automatically an operator or admin.
+// Find the role in MongoDB on every protected request instead of trusting the body.
+export async function loadUser(req, res, next) {
+  const filter = req.identity.userId ? { _id: req.identity.userId } : { firebaseUid: req.identity.uid };
+  req.user = await req.app.locals.db.collection("users").findOne(filter);
+  if (!req.user) fail(403, "Register your KrishiHaat profile first.");
+  if (req.user.disabled) fail(403, "This account is disabled.");
+  next();
+}
+
+export function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!allowedRoles.includes(req.user.role)) fail(403, "You do not have permission for this action.");
+    next();
+  };
+}
+
+export function requireVerifiedOperator(req, res, next) {
+  if (req.user.role !== "operator" || !req.user.verified) {
+    fail(403, "An admin must verify your operator account first.");
+  }
+  next();
+}
