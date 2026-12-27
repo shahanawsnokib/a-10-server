@@ -1,4 +1,6 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { jwt } from "better-auth/plugins";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 
 export function createBetterAuth(db, mongoClient) {
@@ -12,20 +14,61 @@ export function createBetterAuth(db, mongoClient) {
     throw new Error("Set both Google OAuth credentials or leave both blank.");
   }
 
+  const baseURL = process.env.BETTER_AUTH_URL || process.env.SERVER_URL || "http://localhost:5000";
+  const clientURL = process.env.CLIENT_URL || "http://localhost:3000";
+
   return betterAuth({
-    baseURL: process.env.BETTER_AUTH_URL || process.env.SERVER_URL || "http://localhost:5000",
+    baseURL,
+    plugins: [jwt({
+      disableSettingJwtHeader: true,
+      jwt: { issuer: baseURL, audience: baseURL, expirationTime: "5m",
+        definePayload: ({ session }) => ({ sid: session.id }) },
+    })],
     secret,
     database: mongodbAdapter(db, { client: mongoClient, transaction: false }),
-    trustedOrigins: [process.env.CLIENT_URL || "http://localhost:3000"],
+    trustedOrigins: [clientURL],
     emailAndPassword: { enabled: true, minPasswordLength: 6 },
-    socialProviders: googleClientId ? { google: { clientId: googleClientId, clientSecret: googleClientSecret } } : {},
+    socialProviders: googleClientId ? { google: { clientId: googleClientId, clientSecret: googleClientSecret,
+      redirectURI: new URL("/api/auth/callback/google", clientURL).href } } : {},
     account: { accountLinking: { enabled: false } },
+    hooks: {
+      before: createAuthMiddleware(async context => {
+        if (context.path !== "/sign-up/email") return;
+        const password = context.body?.password;
+        if (typeof password !== "string" || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+          throw new APIError("BAD_REQUEST", { message: "Use uppercase and lowercase letters in your password." });
+        }
+        if (!/^(?:\+?880|0)1[3-9]\d{8}$/.test(context.body?.phone?.trim() || "")) {
+          throw new APIError("BAD_REQUEST", { message: "Enter a valid Bangladesh mobile number." });
+        }
+        if (context.body?.requestedRole === "operator" && !context.body?.farmName?.trim()) {
+          throw new APIError("BAD_REQUEST", { message: "Enter your farmer group name." });
+        }
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async user => {
+            const { requestedRole, ...profile } = user;
+            return { data: { ...profile, role: requestedRole === "operator" ? "operator" : "user", isVerified: false, verified: false } };
+          },
+        },
+      },
+    },
     user: {
       modelName: "users",
       additionalFields: {
-        role: { type: "string", required: false, defaultValue: "buyer", input: false },
+        role: { type: "string", required: false, defaultValue: "user", input: false },
+        isVerified: { type: "boolean", required: false, defaultValue: false, input: false },
+        phone: { type: "string", required: false },
+        address: { type: "string", required: false },
+        farmName: { type: "string", required: false },
         verified: { type: "boolean", required: false, defaultValue: false, input: false },
         disabled: { type: "boolean", required: false, defaultValue: false, input: false },
+        requestedRole: { type: "string", required: false },
+        district: { type: "string", required: false },
+        group: { type: "string", required: false },
       },
     },
   });

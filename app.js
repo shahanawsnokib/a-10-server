@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import { createBetterAuth } from "./config/better-auth.js";
+import { connectDatabase } from "./config/db.js";
 import usersRouter from "./routes/users.js";
 import cropsRouter from "./routes/crops.js";
 import batchesRouter from "./routes/batches.js";
@@ -58,4 +59,26 @@ export function createApp(db, mongoClient) {
   });
 
   return app;
+}
+
+// Vercel invokes this handler without running the local HTTP listener.
+let application;
+
+export default async function handleRequest(request, response) {
+  application ??= connectDatabase().then(({ db, client }) => createApp(db, client)).catch(error => {
+    application = undefined;
+    throw error;
+  });
+
+  let app;
+  try {
+    app = await application;
+  } catch (error) {
+    console.error("API startup failed:", error.name || "Error");
+    response.writeHead(503, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ message: "API is temporarily unavailable." }));
+    return;
+  }
+
+  app(request, response);
 }

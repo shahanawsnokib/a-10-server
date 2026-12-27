@@ -54,7 +54,7 @@ router.patch("/:id/verify", requireRole("admin"), async (req, res) => {
   if (typeof req.body.verified !== "boolean") fail(400, "verified must be true or false.");
   const result = await req.app.locals.db.collection("users").findOneAndUpdate(
     { _id: objectId(req.params.id), role: "operator" },
-    { $set: { verified: req.body.verified, updatedAt: new Date() } },
+    { $set: { verified: req.body.verified, isVerified: req.body.verified, updatedAt: new Date() } },
     { returnDocument: "after" },
   );
   if (!result) fail(404, "Operator not found.");
