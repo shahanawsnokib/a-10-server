@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { waitUntil } from "@vercel/functions";
+import { sendPasswordResetEmail } from "../services/password-reset-email.js";
 
 export function createBetterAuth(db, mongoClient) {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -30,12 +32,36 @@ export function createBetterAuth(db, mongoClient) {
     secret,
     database: mongodbAdapter(db, { client: mongoClient, transaction: false }),
     trustedOrigins: [clientURL],
-    emailAndPassword: { enabled: true, minPasswordLength: 6 },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 6,
+      resetPasswordTokenExpiresIn: 1800,
+      revokeSessionsOnPasswordReset: true,
+      ...(process.env.RESEND_API_KEY && process.env.PASSWORD_RESET_FROM
+        ? { sendResetPassword: sendPasswordResetEmail }
+        : {}),
+    },
+    ...(process.env.VERCEL === "1" ? { advanced: { backgroundTasks: { handler: waitUntil } } } : {}),
+    rateLimit: {
+      customRules: { "/request-password-reset": { window: 600, max: 5 } },
+    },
     socialProviders: googleClientId ? { google: { clientId: googleClientId, clientSecret: googleClientSecret,
       redirectURI: new URL("/api/auth/callback/google", clientURL).href } } : {},
     account: { accountLinking: { enabled: false } },
     hooks: {
       before: createAuthMiddleware(async context => {
+        if (context.path === "/request-password-reset") {
+          if (!process.env.RESEND_API_KEY || !process.env.PASSWORD_RESET_FROM) {
+            throw new APIError("SERVICE_UNAVAILABLE", { message: "Password reset email is currently unavailable." });
+          }
+          return { context: { ...context, body: { ...context.body, redirectTo: new URL("/reset-password", clientURL).href } } };
+        }
+        if (context.path === "/reset-password") {
+          const password = context.body?.newPassword;
+          if (typeof password !== "string" || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+            throw new APIError("BAD_REQUEST", { message: "Use uppercase and lowercase letters in your password." });
+          }
+        }
         if (context.path === "/update-user" && typeof context.body?.image === "string") {
           const image = context.body.image;
           const url = URL.canParse(image) ? new URL(image) : null;

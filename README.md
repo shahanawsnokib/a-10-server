@@ -8,6 +8,12 @@ This is a beginner-friendly Node.js, Express.js and MongoDB REST API. It uses Mo
 - Client: https://krishihaat-client-sigma.vercel.app
 - [Frontend repository](https://github.com/shahanawsnokib/krishiHat-a-10)
 
+## Password reset email
+
+Set `RESEND_API_KEY` and `PASSWORD_RESET_FROM` in the server environment. Use a sender on a verified Resend domain. On Vercel, add both variables to the server project and redeploy. Keep the API key out of the client environment.
+
+Reset links expire after 30 minutes and can be used once. Saving a new password revokes existing sessions. Without email configuration, the request form reports that reset email is unavailable.
+
 ## 1. Start the backend
 
 Open a terminal at the project root:

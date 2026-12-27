@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.32",
+    "@vercel/functions": "^4.0.8",
     "better-auth": "^1.7.32",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
