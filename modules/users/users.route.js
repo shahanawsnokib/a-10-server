@@ -1,0 +1,13 @@
+import { Router } from "express";
+import { verifyIdentity, loadUser, requireRole } from "../../middleware/auth.js";
+import { createProfile, updateProfile, listUsers, verifyOperator, setAccountDisabled, getProfile } from "./users.controller.js";
+const router = Router();
+router.use(verifyIdentity);
+router.post("/", createProfile);
+router.use(loadUser);
+router.get("/me", getProfile);
+router.patch("/me", updateProfile);
+router.get("/", requireRole("admin"), listUsers);
+router.patch("/:id/verify", requireRole("admin"), verifyOperator);
+router.patch("/:id/disable", requireRole("admin"), setAccountDisabled);
+export default router;
